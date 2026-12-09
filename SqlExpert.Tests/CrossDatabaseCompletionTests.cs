@@ -160,6 +160,40 @@ public class CrossDatabaseCompletionTests
         Assert.Empty(Run("SELECT * FROM Nowhere.|").Items);
     }
 
+    // ===== "db." lists only the schemas of db =====
+
+    [Fact]
+    public void OtherDatabaseDot_CatalogOfAnotherDatabase_IsNeverUsed()
+    {
+        // Editor on CurrentDb, which has a schema "OtherDb"; the catalog stored under "OtherDb" is the CurrentDb catalog.
+        var scope = new CrossDatabaseScope("CurrentDb", new[] { "CurrentDb", "OtherDb" });
+        scope.SetCatalog("OtherDb", Current());
+        Assert.Null(scope.CatalogOf("OtherDb"));
+        var items = Run("SELECT * FROM OtherDb.|", scope).Items;
+        Assert.Empty(items);
+    }
+
+    [Fact]
+    public void OtherDatabaseDot_CurrentDatabaseHasSchemaNamedLikeOtherDatabase_OnlyOtherDatabaseSchemas()
+    {
+        // Current() has schemas dbo and OtherDb. Other() has dbo, sales, empty_schema.
+        var items = Run("SELECT * FROM OtherDb.|").Items;
+        Assert.Equal(new[] { "dbo", "empty_schema", "sales" }, items.Select(i => i.DisplayName));
+        Assert.All(items, i => Assert.Equal(CompletionKind.Schema, i.Kind));
+    }
+
+    [Fact]
+    public void OtherDatabaseDot_SchemaNamedLikeTheDatabase_IsKeptWhenItExistsThere()
+    {
+        var other = new CompletionCatalog("OtherDb",
+            new[] { new CatalogObject("dbo", "Customers", CompletionKind.Table) },
+            null,
+            new[] { "dbo", "OtherDb" });
+        var scope = new CrossDatabaseScope("CurrentDb", new[] { "CurrentDb", "OtherDb" });
+        scope.SetCatalog("OtherDb", other);
+        var items = Run("SELECT * FROM OtherDb.|", scope).Items;
+        Assert.Equal(new[] { "dbo", "OtherDb" }, items.Select(i => i.DisplayName));
+    }
     // ===== Loader SQL =====
 
     [Fact]
@@ -244,5 +278,66 @@ public class CrossDatabaseCompletionTests
             await Exec(conn, $"ALTER DATABASE [{other}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{other}];");
         }
         Assert.Null(await CompletionCatalogLoader.LoadOtherDatabaseAsync(conn, "sqlexpert_it_missing_" + Guid.NewGuid().ToString("N")[..8]));
+    }
+    /// <summary>
+    /// Editor database A has a schema named like database B; B has only dbo, or also a schema named B.
+    /// "B." must list the schemas of B only.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Live_OtherDatabaseDot_ListsOnlySchemasOfThatDatabase(bool otherHasSchemaNamedLikeItself)
+    {
+        if (string.IsNullOrWhiteSpace(ConnStr))
+        {
+            _out.WriteLine("SQLEXPERT_IT_CONNSTR não definido: teste de integração ignorado.");
+            return;
+        }
+        await using var conn = new SqlConnection(ConnStr);
+        await conn.OpenAsync();
+        var original = conn.Database;
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+        var editorDb = "SqlExpertItEd_" + suffix;
+        var otherDb = "SqlExpertItOt_" + suffix;
+        await Exec(conn, $"CREATE DATABASE [{editorDb}];");
+        try
+        {
+            await Exec(conn, $"CREATE DATABASE [{otherDb}];");
+            await Exec(conn, $"USE [{editorDb}];");
+            await Exec(conn, $"CREATE SCHEMA [{otherDb}];");
+            await Exec(conn, $"CREATE TABLE [{otherDb}].T1 (Id int NOT NULL);");
+            await Exec(conn, "CREATE SCHEMA Extra;");
+            if (otherHasSchemaNamedLikeItself)
+            {
+                await Exec(conn, $"USE [{otherDb}];");
+                await Exec(conn, $"CREATE SCHEMA [{otherDb}];");
+            }
+            await Exec(conn, $"USE [{editorDb}];");
+
+            var current = await CompletionCatalogLoader.LoadAsync(conn);
+            Assert.Contains(current.Schemas, s => s.Equals(otherDb, StringComparison.OrdinalIgnoreCase));
+            var databases = await CompletionCatalogLoader.LoadDatabasesAsync(conn);
+            var other = await CompletionCatalogLoader.LoadOtherDatabaseAsync(conn, otherDb);
+            Assert.NotNull(other);
+            Assert.Equal(otherDb, other!.Database);
+
+            var scope = new CrossDatabaseScope(editorDb, databases);
+            scope.SetCatalog(otherDb, other);
+            var text = $"SELECT * FROM {otherDb}.";
+            var items = SqlCompletion.Complete(text, text.Length, current, crossDatabase: scope).Items;
+            _out.WriteLine($"{text}| => " + string.Join(", ", items.Select(i => i.TypeText + " " + i.DisplayName)));
+
+            var expected = otherHasSchemaNamedLikeItself ? new[] { "dbo", otherDb } : new[] { "dbo" };
+            Assert.Equal(expected.OrderBy(x => x, StringComparer.OrdinalIgnoreCase), items.Select(i => i.DisplayName).OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
+            Assert.All(items, i => Assert.Equal(CompletionKind.Schema, i.Kind));
+            Assert.DoesNotContain(items, i => i.DisplayName == "Extra");
+            Assert.DoesNotContain(items, i => i.DisplayName == "T1");
+        }
+        finally
+        {
+            await Exec(conn, $"USE [{original.Replace("]", "]]")}];");
+            foreach (var db in new[] { editorDb, otherDb })
+                await Exec(conn, $"IF DB_ID(N'{db}') IS NOT NULL BEGIN ALTER DATABASE [{db}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{db}]; END");
+        }
     }
 }

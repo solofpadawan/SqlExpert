@@ -23,9 +23,22 @@ public sealed class CrossDatabaseScope
     /// <summary>Accessible databases of the server (ONLINE, HAS_DBACCESS = 1).</summary>
     public IReadOnlyCollection<string> Databases => _databases;
 
-    public void SetCatalog(string database, CompletionCatalog catalog) => _catalogs[database] = catalog;
+    /// <summary>
+    /// Stores the catalog of another database. A catalog read from a different database is refused, so "db." can never
+    /// list the schemas / objects of the editor's database (or of a third database).
+    /// </summary>
+    public void SetCatalog(string database, CompletionCatalog catalog)
+    {
+        if (!Ci.Equals(catalog.Database, database)) return;
+        _catalogs[database] = catalog;
+    }
 
-    public CompletionCatalog? CatalogOf(string database) => _catalogs.TryGetValue(database, out var c) ? c : null;
+    /// <summary>
+    /// Catalog of another database, or null when it was not loaded. A catalog whose <see cref="CompletionCatalog.Database"/>
+    /// is not <paramref name="database"/> is ignored.
+    /// </summary>
+    public CompletionCatalog? CatalogOf(string database) =>
+        _catalogs.TryGetValue(database, out var c) && Ci.Equals(c.Database, database) ? c : null;
 
     /// <summary>The name as stored in <see cref="Databases"/> (server casing), or null when it is not an accessible other database.</summary>
     public string? OtherDatabase(string? name)
