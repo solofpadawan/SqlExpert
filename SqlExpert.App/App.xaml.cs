@@ -16,7 +16,7 @@ public partial class App : Application
     private ServiceProvider? _services;
 
     /// <summary>Minimum time the startup splash stays on screen.</summary>
-    public static readonly TimeSpan MinimumSplashTime = TimeSpan.FromMilliseconds(3500);
+    public static readonly TimeSpan MinimumSplashTime = TimeSpan.FromMilliseconds(2100);
     private static readonly TimeSpan SplashFadeTime = TimeSpan.FromMilliseconds(250);
     private static SplashWindow? _splash;
 
