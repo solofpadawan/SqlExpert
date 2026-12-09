@@ -207,7 +207,7 @@ public sealed partial class MainViewModel
             : $"{opened} janela(s) de {label} reaberta(s); {skipped} não reaberta(s) (detalhes em sessions\\session.log).";
     }
 
-    private async Task<DocumentViewModel?> RestoreTabAsync(ConnectionProfile profile, SessionTab tab)
+    private async Task<DocumentViewModel?> RestoreTabAsync(ConnectionProfile profile, SessionTab tab, bool importedFromFile = false)
     {
         switch (tab.Kind)
         {
@@ -238,7 +238,7 @@ public sealed partial class MainViewModel
                     : _activeDatabase ?? (string.IsNullOrWhiteSpace(profile.InitialCatalog) ? "master" : profile.InitialCatalog);
                 var doc = CreateSqlEditorDocument(profile, database, number);
                 _docs.OpenOrActivate(doc.Key, () => doc);
-                doc.RestoreSessionText(tab);
+                doc.RestoreSessionText(tab, importedFromFile ? "Importado de arquivo de abas (o SQL não foi executado)." : null);
                 return doc;
             }
             default:

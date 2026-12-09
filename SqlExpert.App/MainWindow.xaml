@@ -451,6 +451,9 @@
         <MenuItem Header="Windows Manager" InputGestureText="Alt+0" Command="{Binding Stub}" CommandParameter="Windows Manager"/>
         <MenuItem Header="Close All" Command="{Binding CloseAllDocumentsCommand}"/>
         <Separator/>
+        <MenuItem Header="Exportar abas..." Command="{Binding ExportTabsCommand}"/>
+        <MenuItem Header="Importar abas..." Command="{Binding ImportTabsCommand}"/>
+        <Separator/>
         <MenuItem Header="Cascade" Command="{Binding Stub}" CommandParameter="Cascade"/>
         <MenuItem Header="Tile Horizontally" Command="{Binding Stub}" CommandParameter="Tile Horizontally"/>
         <MenuItem Header="Tile Vertically" Command="{Binding Stub}" CommandParameter="Tile Vertically"/>
@@ -596,6 +599,9 @@
                 <ContextMenu>
                   <MenuItem Header="Renomear"
                             Command="{Binding Shell.RenameDocumentCommand}" CommandParameter="{Binding}"/>
+                  <Separator/>
+                  <MenuItem Header="Exportar abas..." Command="{Binding Shell.ExportTabsCommand}"/>
+                  <MenuItem Header="Importar abas..." Command="{Binding Shell.ImportTabsCommand}"/>
                   <Separator/>
                   <MenuItem Header="Close" InputGestureText="Ctrl+F4"
                             Command="{Binding Shell.CloseDocumentCommand}" CommandParameter="{Binding}"/>

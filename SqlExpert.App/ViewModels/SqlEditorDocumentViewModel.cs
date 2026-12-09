@@ -721,7 +721,7 @@ public sealed class SqlEditorDocumentViewModel : DocumentViewModel
     /// Puts back the text of a reopened editor; nothing is executed. An unmodified editor whose file still exists
     /// reloads the file; otherwise the saved text comes back (still marked modified when it was).
     /// </summary>
-    public void RestoreSessionText(SessionTab tab)
+    public void RestoreSessionText(SessionTab tab, string? statusLine = null)
     {
         string? fileText = null;
         Encoding? encoding = null;
@@ -746,7 +746,7 @@ public sealed class SqlEditorDocumentViewModel : DocumentViewModel
         _customTitle = string.IsNullOrWhiteSpace(tab.CustomTitle) ? null : tab.CustomTitle.Trim();
         if (_customTitle is { Length: > 80 }) _customTitle = _customTitle[..80].TrimEnd();
         RaiseTitles();
-        StatusLine = "Reaberto da última sessão (o SQL não foi executado).";
+        StatusLine = statusLine ?? "Reaberto da última sessão (o SQL não foi executado).";
     }
 
     // ===== History =====
