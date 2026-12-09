@@ -73,9 +73,10 @@ public class CrossDatabaseCompletionTests
     [Fact]
     public void OtherDatabaseDot_ListsItsSchemas()
     {
+        // Current() has a schema "OtherDb" with the table SchemaNamedLikeDb: merged after the schemas of OtherDb.
         var items = Run("SELECT * FROM OtherDb.|").Items;
-        Assert.Equal(new[] { "dbo", "empty_schema", "sales" }, items.Select(i => i.DisplayName));
-        Assert.All(items, i => Assert.Equal(CompletionKind.Schema, i.Kind));
+        Assert.Equal(new[] { "dbo", "empty_schema", "sales", "SchemaNamedLikeDb" }, items.Select(i => i.DisplayName));
+        Assert.Equal(new[] { CompletionKind.Schema, CompletionKind.Schema, CompletionKind.Schema, CompletionKind.Table }, items.Select(i => i.Kind));
         Assert.Equal("dbo", items[0].InsertText);
     }
 
@@ -145,18 +146,23 @@ public class CrossDatabaseCompletionTests
     }
 
     [Fact]
-    public void DatabaseNameThatIsAlsoASchema_OtherDatabaseWins_OnlyWhenNotCurrent()
+    public void DatabaseNameThatIsAlsoASchema_MergedSchemasOfOtherDatabaseFirstThenObjectsOfCurrentSchema()
     {
-        // Current database has a schema "OtherDb": typing "OtherDb." lists the schemas of the database OtherDb.
+        // Current database has a schema "OtherDb": "OtherDb." lists the schemas of the database OtherDb, then the objects
+        // of the current schema OtherDb.
         var items = Run("SELECT * FROM OtherDb.|").Items;
-        Assert.DoesNotContain(items, i => i.DisplayName == "SchemaNamedLikeDb");
+        Assert.Equal(new[] { "dbo", "empty_schema", "sales", "SchemaNamedLikeDb" }, items.Select(i => i.DisplayName));
+        Assert.Equal(CompletionKind.Table, items[^1].Kind);
     }
 
     [Fact]
     public void UnknownDatabase_OrCatalogNotLoaded_ShowsNothingNew()
     {
         var scope = new CrossDatabaseScope("CurrentDb", new[] { "OtherDb" }); // catalog not loaded
-        Assert.Empty(Run("SELECT * FROM OtherDb.|", scope).Items);
+        // Only the objects of the current schema "OtherDb" (no schema items of the other database).
+        var items = Run("SELECT * FROM OtherDb.|", scope).Items;
+        Assert.Equal("SchemaNamedLikeDb", Assert.Single(items).DisplayName);
+        Assert.Equal(CompletionKind.Table, items[0].Kind);
         Assert.Empty(Run("SELECT * FROM Nowhere.|").Items);
     }
 
@@ -170,16 +176,18 @@ public class CrossDatabaseCompletionTests
         scope.SetCatalog("OtherDb", Current());
         Assert.Null(scope.CatalogOf("OtherDb"));
         var items = Run("SELECT * FROM OtherDb.|", scope).Items;
-        Assert.Empty(items);
+        // The refused catalog's schema list (CurrentDb's schemas) is not shown; only the objects of the current schema "OtherDb".
+        Assert.Equal("SchemaNamedLikeDb", Assert.Single(items).DisplayName);
+        Assert.Equal(CompletionKind.Table, items[0].Kind);
     }
 
     [Fact]
-    public void OtherDatabaseDot_CurrentDatabaseHasSchemaNamedLikeOtherDatabase_OnlyOtherDatabaseSchemas()
+    public void OtherDatabaseDot_CurrentDatabaseHasSchemaNamedLikeOtherDatabase_Merged()
     {
-        // Current() has schemas dbo and OtherDb. Other() has dbo, sales, empty_schema.
+        // Current() has schemas dbo and OtherDb (object SchemaNamedLikeDb). Other() has dbo, sales, empty_schema.
         var items = Run("SELECT * FROM OtherDb.|").Items;
-        Assert.Equal(new[] { "dbo", "empty_schema", "sales" }, items.Select(i => i.DisplayName));
-        Assert.All(items, i => Assert.Equal(CompletionKind.Schema, i.Kind));
+        Assert.Equal(new[] { "dbo", "empty_schema", "sales", "SchemaNamedLikeDb" }, items.Select(i => i.DisplayName));
+        Assert.DoesNotContain(items, i => i.Kind == CompletionKind.Schema && i.DisplayName == "OtherDb"); // schema list is OtherDb's
     }
 
     [Fact]
@@ -192,7 +200,78 @@ public class CrossDatabaseCompletionTests
         var scope = new CrossDatabaseScope("CurrentDb", new[] { "CurrentDb", "OtherDb" });
         scope.SetCatalog("OtherDb", other);
         var items = Run("SELECT * FROM OtherDb.|", scope).Items;
+        // "OtherDb" is a real schema of the database OtherDb (kept), then the object of the current schema "OtherDb".
+        Assert.Equal(new[] { "dbo", "OtherDb", "SchemaNamedLikeDb" }, items.Select(i => i.DisplayName));
+        Assert.Equal(new[] { CompletionKind.Schema, CompletionKind.Schema, CompletionKind.Table }, items.Select(i => i.Kind));
+    }
+    // ===== "CurrentDb." uses the editor's own database =====
+
+    private static CompletionCatalog CurrentWithSameNameSchema() => new("CurrentDb",
+        new[]
+        {
+            new CatalogObject("dbo", "Local", CompletionKind.Table),
+            new CatalogObject("CurrentDb", "SameNameObj", CompletionKind.Table),
+            new CatalogObject("OtherDb", "SchemaNamedLikeDb", CompletionKind.Table),
+        },
+        new[] { new CatalogColumn("dbo", "Local", "LocalId", "int", 1), new CatalogColumn("CurrentDb", "SameNameObj", "S1", "int", 1) },
+        new[] { "dbo", "CurrentDb", "OtherDb" });
+
+    [Fact]
+    public void CurrentDatabaseDot_ListsSchemasOfCurrentDatabase()
+    {
+        var items = Run("SELECT * FROM CurrentDb.|", current: CurrentWithSameNameSchema()).Items;
+        Assert.Equal(new[] { "CurrentDb", "dbo", "OtherDb", "SameNameObj" }, items.Select(i => i.DisplayName));
+        Assert.Equal(new[] { CompletionKind.Schema, CompletionKind.Schema, CompletionKind.Schema, CompletionKind.Table }, items.Select(i => i.Kind));
+
+        // No schema named like the database: schemas only.
+        var plain = Run("SELECT * FROM CurrentDb.|").Items;
+        Assert.Equal(new[] { "dbo", "OtherDb" }, plain.Select(i => i.DisplayName));
+        Assert.All(plain, i => Assert.Equal(CompletionKind.Schema, i.Kind));
+    }
+
+    [Theory]
+    [InlineData("SELECT * FROM [CurrentDb].|")]
+    [InlineData("SELECT * FROM \"CurrentDb\".|")]
+    [InlineData("SELECT * FROM currentdb.|")]
+    public void CurrentDatabaseDot_BracketsQuotesAndCase(string marked)
+    {
+        var items = Run(marked).Items;
         Assert.Equal(new[] { "dbo", "OtherDb" }, items.Select(i => i.DisplayName));
+        Assert.All(items, i => Assert.Equal(CompletionKind.Schema, i.Kind));
+    }
+
+    [Fact]
+    public void CurrentDatabaseDot_WorksWithoutCrossDatabaseScope()
+    {
+        var caret = "SELECT * FROM CurrentDb.|".IndexOf('|');
+        var items = SqlCompletion.Complete("SELECT * FROM CurrentDb.", caret, Current()).Items;
+        Assert.Equal(new[] { "dbo", "OtherDb" }, items.Select(i => i.DisplayName));
+        Assert.All(items, i => Assert.Equal(CompletionKind.Schema, i.Kind));
+    }
+
+    [Fact]
+    public void CurrentDatabaseSchemaDot_AndDoubleDot_ListObjects()
+    {
+        Assert.Equal("Local", Assert.Single(Run("SELECT * FROM CurrentDb.dbo.|").Items).DisplayName);
+        Assert.Equal("Local", Assert.Single(Run("SELECT * FROM CurrentDb..|").Items).DisplayName);
+        Assert.Equal("SchemaNamedLikeDb", Assert.Single(Run("SELECT * FROM [CurrentDb].[OtherDb].|").Items).DisplayName);
+    }
+
+    [Fact]
+    public void CurrentDatabaseSchemaTableDot_AndAlias_ListColumns()
+    {
+        Assert.Equal("LocalId", Assert.Single(Run("SELECT * FROM CurrentDb.dbo.Local.|").Items).DisplayName);
+        Assert.Equal("LocalId", Assert.Single(Run("SELECT l.| FROM CurrentDb.dbo.Local l").Items).DisplayName);
+        Assert.Equal("LocalId", Assert.Single(Run("SELECT Local.| FROM CurrentDb..Local").Items).DisplayName);
+    }
+
+    [Fact]
+    public void AliasNamedLikeCurrentDatabase_KeepsAliasColumns()
+    {
+        var items = Run("SELECT CurrentDb.| FROM dbo.Local CurrentDb", current: CurrentWithSameNameSchema()).Items;
+        Assert.Equal("LocalId", items[0].DisplayName);
+        Assert.Equal(CompletionKind.Field, items[0].Kind);
+        Assert.DoesNotContain(items, i => i.Kind == CompletionKind.Schema);
     }
     // ===== Loader SQL =====
 
@@ -327,17 +406,78 @@ public class CrossDatabaseCompletionTests
             var items = SqlCompletion.Complete(text, text.Length, current, crossDatabase: scope).Items;
             _out.WriteLine($"{text}| => " + string.Join(", ", items.Select(i => i.TypeText + " " + i.DisplayName)));
 
-            var expected = otherHasSchemaNamedLikeItself ? new[] { "dbo", otherDb } : new[] { "dbo" };
-            Assert.Equal(expected.OrderBy(x => x, StringComparer.OrdinalIgnoreCase), items.Select(i => i.DisplayName).OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
-            Assert.All(items, i => Assert.Equal(CompletionKind.Schema, i.Kind));
+            // Schemas of B first, then T1 of the editor database's schema named B.
+            var expectedSchemas = (otherHasSchemaNamedLikeItself ? new[] { "dbo", otherDb } : new[] { "dbo" }).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
+            Assert.Equal(expectedSchemas.Concat(new[] { "T1" }), items.Select(i => i.DisplayName));
+            Assert.All(items.Take(expectedSchemas.Count), i => Assert.Equal(CompletionKind.Schema, i.Kind));
+            Assert.Equal(CompletionKind.Table, items[^1].Kind);
             Assert.DoesNotContain(items, i => i.DisplayName == "Extra");
-            Assert.DoesNotContain(items, i => i.DisplayName == "T1");
         }
         finally
         {
             await Exec(conn, $"USE [{original.Replace("]", "]]")}];");
             foreach (var db in new[] { editorDb, otherDb })
                 await Exec(conn, $"IF DB_ID(N'{db}') IS NOT NULL BEGIN ALTER DATABASE [{db}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{db}]; END");
+        }
+    }
+    /// <summary>
+    /// Editor database A: "A." lists the schemas of A; when A also has a schema named A, that schema's objects follow
+    /// the schemas. "A.dbo." / "A.." list dbo objects, "A.dbo.t." and aliases of A.dbo.t list columns.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Live_CurrentDatabaseDot_ListsSchemasOfCurrentDatabase(bool currentHasSchemaNamedLikeItself)
+    {
+        if (string.IsNullOrWhiteSpace(ConnStr))
+        {
+            _out.WriteLine("SQLEXPERT_IT_CONNSTR não definido: teste de integração ignorado.");
+            return;
+        }
+        await using var conn = new SqlConnection(ConnStr);
+        await conn.OpenAsync();
+        var original = conn.Database;
+        var db = "SqlExpertItCur_" + Guid.NewGuid().ToString("N")[..8];
+        await Exec(conn, $"CREATE DATABASE [{db}];");
+        try
+        {
+            await Exec(conn, $"USE [{db}];");
+            await Exec(conn, "CREATE SCHEMA sales;");
+            await Exec(conn, "CREATE TABLE dbo.Customers (CustomerId int NOT NULL, Name nvarchar(50) NULL);");
+            await Exec(conn, "CREATE TABLE sales.Orders (OrderId int NOT NULL);");
+            if (currentHasSchemaNamedLikeItself)
+            {
+                await Exec(conn, $"CREATE SCHEMA [{db}];");
+                await Exec(conn, $"CREATE TABLE [{db}].SameName (Id int NOT NULL);");
+            }
+            var current = await CompletionCatalogLoader.LoadAsync(conn);
+            var databases = await CompletionCatalogLoader.LoadDatabasesAsync(conn);
+            var scope = new CrossDatabaseScope(db, databases);
+            List<SqlCompletionItem> Items(string marked) { var at = marked.IndexOf('|', StringComparison.Ordinal); return SqlCompletion.Complete(marked.Remove(at, 1), at, current, crossDatabase: scope).Items; }
+            string Show(string marked) => $"{marked} => " + string.Join(", ", Items(marked).Select(i => i.TypeText + " " + i.DisplayName));
+
+            foreach (var m in new[] { $"SELECT * FROM {db}.|", $"SELECT * FROM {db}.dbo.|", $"SELECT * FROM {db}..|", $"SELECT * FROM {db}.dbo.Customers.|", $"SELECT c.| FROM {db}.dbo.Customers c" })
+                _out.WriteLine(Show(m));
+
+            var dot = Items($"SELECT * FROM {db}.|");
+            var schemaNames = new List<string> { "dbo", "sales" };
+            if (currentHasSchemaNamedLikeItself) schemaNames.Add(db);
+            schemaNames.Sort(StringComparer.OrdinalIgnoreCase);
+            var expected = currentHasSchemaNamedLikeItself ? schemaNames.Concat(new[] { "SameName" }) : schemaNames;
+            Assert.Equal(expected, dot.Select(i => i.DisplayName));
+            Assert.All(dot.Take(schemaNames.Count), i => Assert.Equal(CompletionKind.Schema, i.Kind));
+            if (currentHasSchemaNamedLikeItself) Assert.Equal(CompletionKind.Table, dot[^1].Kind);
+
+            Assert.Equal("Customers", Assert.Single(Items($"SELECT * FROM {db}.dbo.|")).DisplayName);
+            Assert.Equal("Customers", Assert.Single(Items($"SELECT * FROM {db}..|")).DisplayName);
+            Assert.Equal("Orders", Assert.Single(Items($"SELECT * FROM [{db}].[sales].|")).DisplayName);
+            Assert.Equal(new[] { "CustomerId", "Name" }, Items($"SELECT * FROM {db}.dbo.Customers.|").Select(i => i.DisplayName));
+            Assert.Equal(new[] { "CustomerId", "Name" }, Items($"SELECT c.| FROM {db}.dbo.Customers c").Select(i => i.DisplayName));
+        }
+        finally
+        {
+            await Exec(conn, $"USE [{original.Replace("]", "]]")}];");
+            await Exec(conn, $"IF DB_ID(N'{db}') IS NOT NULL BEGIN ALTER DATABASE [{db}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{db}]; END");
         }
     }
 }

@@ -265,13 +265,36 @@ public static class SqlCompletion
         string Insert(string name) => ctx.Bracketed ? "[" + name.Replace("]", "]]") + "]" : Quote(name);
 
         var q = ctx.Qualifier;
-        if (crossDatabase is not null && (crossDatabase.QualifierDatabase(q) ?? crossDatabase.AliasDatabase(ctx, refs)) is { } qualifierDb)
+        // "x." where x is an alias declared in the statement keeps the alias reading (columns), even if x is a database name.
+        var declaredAlias = IsDeclaredAlias(ctx, refs);
+        var otherQualifierDb = declaredAlias ? null : crossDatabase?.QualifierDatabase(q);
+        var currentDbQualifier = !declaredAlias && IsCurrentDatabaseQualifier(q, catalog, crossDatabase);
+        if (q.Count is >= 1 and <= 3 && (otherQualifierDb is not null || currentDbQualifier))
         {
-            AddDatabaseQualifiedItems(items, ctx, qualifierDb, crossDatabase, defaultSchema, Match, Insert, refs);
-            if (items.Count > maxItems) items.RemoveRange(maxItems, items.Count - maxItems);
-            return items;
+            if (q.Count == 1)
+            {
+                // "db." : the schemas of db, then the objects of a schema of the editor's database that is named db
+                // (when db is the editor's database: its own schema of that name), so no reading of "db." loses items.
+                var schemas = new List<SqlCompletionItem>();
+                var dbCatalog = currentDbQualifier ? catalog : crossDatabase!.CatalogOf(otherQualifierDb!);
+                if (dbCatalog is not null)
+                    foreach (var s in dbCatalog.Schemas.Where(Match).OrderBy(s => s, Ci))
+                        schemas.Add(new SqlCompletionItem(CompletionKind.Schema, s, Insert(s)));
+                AddSchemaObjects(schemas, catalog, q[0], Match, Insert);
+                items.AddRange(schemas);
+            }
+            else
+            {
+                var dbCatalog = currentDbQualifier ? catalog : crossDatabase!.CatalogOf(otherQualifierDb!);
+                if (dbCatalog is not null)
+                    AddDatabaseQualifiedItems(items, ctx, dbCatalog, otherQualifierDb is null, crossDatabase, defaultSchema, Match, Insert, refs);
+            }
         }
-        if (q.Count == 0)
+        else if (crossDatabase is not null && crossDatabase.AliasDatabase(ctx, refs) is { } aliasDb)
+        {
+            AddDatabaseQualifiedItems(items, ctx, crossDatabase.CatalogOf(aliasDb), false, crossDatabase, defaultSchema, Match, Insert, refs);
+        }
+        else if (q.Count == 0)
         {
             foreach (var o in catalog.Objects)
             {
@@ -302,30 +325,52 @@ public static class SqlCompletion
             // schema.| (or db.schema.|): objects of that schema.
             var schema = q.Count == 1 ? q[0] : q.Count == 2 && Ci.Equals(q[0], catalog.Database) ? q[1] : null;
             if (schema is not null && catalog.IsSchema(schema))
-            {
-                var objs = new List<SqlCompletionItem>();
-                foreach (var o in catalog.Objects)
-                    if (Ci.Equals(o.Schema, schema) && Match(o.Name))
-                        objs.Add(new SqlCompletionItem(o.Kind, o.Name, Insert(o.Name), o));
-                Sort(objs);
-                items.AddRange(objs);
-            }
+                AddSchemaObjects(items, catalog, schema, Match, Insert);
         }
         if (items.Count > maxItems) items.RemoveRange(maxItems, items.Count - maxItems);
         return items;
     }
 
-    /// <summary>
-    /// "db." -> schemas of db; "db.schema." / "db.." -> objects of that schema; "db.schema.table." -> its columns.
-    /// Uses the catalog of db loaded by the caller; nothing when it could not be loaded.
-    /// </summary>
-    private static void AddDatabaseQualifiedItems(List<SqlCompletionItem> items, SqlCompletionContext ctx, string database, CrossDatabaseScope scope,
-        string defaultSchema, Func<string, bool> Match, Func<string, string> Insert, IReadOnlyList<SqlTableRef> refs)
+    /// <summary>Objects of <paramref name="schema"/> in <paramref name="catalog"/> that start with the prefix (sorted).</summary>
+    private static void AddSchemaObjects(List<SqlCompletionItem> items, CompletionCatalog catalog, string schema, Func<string, bool> Match, Func<string, string> Insert)
     {
-        var catalog = scope.CatalogOf(database);
-        if (catalog is null) return;
+        if (schema.Length == 0 || !catalog.IsSchema(schema)) return;
+        var objs = new List<SqlCompletionItem>();
+        foreach (var o in catalog.Objects)
+            if (Ci.Equals(o.Schema, schema) && Match(o.Name))
+                objs.Add(new SqlCompletionItem(o.Kind, o.Name, Insert(o.Name), o));
+        Sort(objs);
+        items.AddRange(objs);
+    }
+
+    /// <summary>
+    /// The first qualifier part is the editor's own database ("CurrentDb.", "CurrentDb.dbo.", "CurrentDb..", "CurrentDb.dbo.t."),
+    /// compared with the database of the current catalog and with the scope's current database (case-insensitive).
+    /// </summary>
+    private static bool IsCurrentDatabaseQualifier(IReadOnlyList<string> q, CompletionCatalog catalog, CrossDatabaseScope? scope)
+    {
+        if (q.Count is < 1 or > 3 || q[0].Length == 0) return false;
+        return (!string.IsNullOrEmpty(catalog.Database) && Ci.Equals(q[0], catalog.Database))
+               || (scope is not null && Ci.Equals(q[0], scope.CurrentDatabase));
+    }
+
+    /// <summary>"x." where x is an alias declared in the statement (FROM t x): the alias reading wins over a database of the same name.</summary>
+    private static bool IsDeclaredAlias(SqlCompletionContext ctx, IReadOnlyList<SqlTableRef> refs) =>
+        ctx.Qualifier.Count == 1 && refs.Any(r => r.Alias is not null && Ci.Equals(r.Alias, ctx.Qualifier[0]));
+
+    /// <summary>
+    /// "db." -> schemas of db; "db.schema." / "db.." -> objects of that schema; "db.schema.table." -> its columns; "alias." of a
+    /// table in db -> its columns. <paramref name="dbCatalog"/> is the catalog of db (the editor's own catalog when db is the
+    /// editor's database); nothing when it could not be loaded.
+    /// </summary>
+    private static void AddDatabaseQualifiedItems(List<SqlCompletionItem> items, SqlCompletionContext ctx, CompletionCatalog? dbCatalog, bool currentDb,
+        CrossDatabaseScope? scope, string defaultSchema, Func<string, bool> Match, Func<string, string> Insert, IReadOnlyList<SqlTableRef> refs)
+    {
+        if (dbCatalog is null) return;
+        var catalog = dbCatalog;
         var q = ctx.Qualifier;
-        if (q.Count == 1 && scope.QualifierDatabase(q) is null)
+        var qualifierIsDatabase = currentDb || (scope is not null && scope.QualifierDatabase(q) is not null);
+        if (q.Count == 1 && !qualifierIsDatabase)
         {
             // "alias." of a table in another database: its columns.
             var owner = ResolveColumnsOwner(ctx, catalog, refs, defaultSchema);
@@ -344,12 +389,7 @@ public static class SqlCompletion
         if (q.Count == 2)
         {
             var schema = q[1].Length == 0 ? defaultSchema : q[1];
-            var objs = new List<SqlCompletionItem>();
-            foreach (var o in catalog.Objects)
-                if (Ci.Equals(o.Schema, schema) && Match(o.Name))
-                    objs.Add(new SqlCompletionItem(o.Kind, o.Name, Insert(o.Name), o));
-            Sort(objs);
-            items.AddRange(objs);
+            AddSchemaObjects(items, catalog, schema, Match, Insert);
             return;
         }
         if (q.Count == 3)
@@ -362,7 +402,6 @@ public static class SqlCompletion
                     items.Add(new SqlCompletionItem(CompletionKind.Field, c.Name, Insert(c.Name), owner, c.TypeText));
         }
     }
-
     private static void Sort(List<SqlCompletionItem> items) =>
         items.Sort((a, b) =>
         {
