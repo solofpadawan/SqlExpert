@@ -78,6 +78,7 @@ public sealed class SqlEditorAssist
 
     private void OnCatalogInvalidated(string profileId, string? database)
     {
+        _crossScope = null;
         if (_catalogKey is not { } key || key.Profile != profileId) return;
         if (database is not null && key.Database != database.ToUpperInvariant()) return;
         _catalog = null;
@@ -195,8 +196,42 @@ public sealed class SqlEditorAssist
             _status?.Invoke("Code completion: conecte ao database deste editor.");
             return;
         }
+        await PrepareCrossDatabaseAsync().ConfigureAwait(true);
         if (!RefreshPopup(catalog, opening: true))
             _status?.Invoke("Code completion: nada começa com o texto digitado.");
+    }
+
+    // ===== Cross-database completion (db. , db.schema. , db.schema.table. , db.. , alias of db.schema.table) =====
+
+    private CrossDatabaseScope? _crossScope;
+
+    /// <summary>
+    /// When the text before the caret names another accessible database of the server, loads that database's catalog
+    /// (three-part names, cached) so the popup can list its schemas / objects / columns. Failures are silent: the
+    /// popup then shows nothing for that database.
+    /// </summary>
+    private async Task PrepareCrossDatabaseAsync()
+    {
+        var doc = _editor.Document;
+        if (doc is null || _target() is not { } target) return;
+        var text = doc.Text;
+        var ctx = SqlCompletion.Analyze(text, _editor.CaretOffset);
+        if (ctx is null || ctx.Qualifier.Count == 0) return;
+        try
+        {
+            var databases = await target.Shell.GetServerDatabasesAsync(target.ProfileId).ConfigureAwait(true);
+            if (_crossScope is null || !string.Equals(_crossScope.CurrentDatabase, target.Database, StringComparison.OrdinalIgnoreCase))
+                _crossScope = new CrossDatabaseScope(target.Database, databases);
+            var refs = SqlCompletion.StatementTableReferences(text, ctx.WordStart);
+            var db = _crossScope.RequiredDatabase(ctx, refs);
+            if (db is null || _crossScope.CatalogOf(db) is not null) return;
+            var other = await target.Shell.GetCrossDatabaseCatalogAsync(target.ProfileId, db).ConfigureAwait(true);
+            if (other is not null) _crossScope.SetCatalog(db, other);
+        }
+        catch (Exception)
+        {
+            // Offline database / no permission / connection problem: no cross-database items.
+        }
     }
 
     /// <summary>Recomputes the items at the caret; false (and closes) when there is nothing to show.</summary>
@@ -204,7 +239,7 @@ public sealed class SqlEditorAssist
     {
         var doc = _editor.Document;
         if (doc is null) return false;
-        var (ctx, items) = SqlCompletion.Complete(doc.Text, _editor.CaretOffset, catalog);
+        var (ctx, items) = SqlCompletion.Complete(doc.Text, _editor.CaretOffset, catalog, crossDatabase: _crossScope);
         // A new word (not just more letters of the same one) closes the list, except right after a dot ("dbo." / "c.").
         var newWord = !opening && _popup is { } p && p.Context.WordStart != ctx?.WordStart && !(ctx is { Prefix.Length: 0, Qualifier.Count: > 0 });
         if (ctx is null || items.Count == 0 || newWord)
@@ -240,7 +275,14 @@ public sealed class SqlEditorAssist
     {
         if (_popup is not { IsOpen: true }) return;
         if (_catalog is null) { ClosePopup(); return; }
-        RefreshPopup(_catalog, opening: false);
+        _ = RefreshWhileOpenAsync(_catalog);
+    }
+
+    private async Task RefreshWhileOpenAsync(CompletionCatalog catalog)
+    {
+        await PrepareCrossDatabaseAsync().ConfigureAwait(true);
+        if (_popup is not { IsOpen: true }) return;
+        RefreshPopup(catalog, opening: false);
     }
 
     internal TextEditor Editor => _editor;

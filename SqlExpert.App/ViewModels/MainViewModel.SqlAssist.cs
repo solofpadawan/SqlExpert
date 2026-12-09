@@ -30,6 +30,43 @@ public sealed partial class MainViewModel
         return task;
     }
 
+    private readonly Dictionary<string, Task<IReadOnlyList<string>>> _serverDatabases = new(StringComparer.Ordinal);
+
+    /// <summary>Accessible databases of the server of <paramref name="profileId"/> (cached until the catalogs are invalidated).</summary>
+    public Task<IReadOnlyList<string>> GetServerDatabasesAsync(string profileId)
+    {
+        if (_serverDatabases.TryGetValue(profileId, out var task) && !task.IsFaulted && !task.IsCanceled) return task;
+        task = Task.Run(async () =>
+        {
+            await using var conn = await _connections.CreateOpenConnectionAsync(profileId).ConfigureAwait(false);
+            return await CompletionCatalogLoader.LoadDatabasesAsync(conn).ConfigureAwait(false);
+        });
+        _serverDatabases[profileId] = task;
+        return task;
+    }
+
+    /// <summary>
+    /// Catalog of another database of the same server, read with three-part names on a connection of the registration
+    /// (cached like <see cref="GetCompletionCatalogAsync"/>). Null when it cannot be read.
+    /// </summary>
+    public Task<CompletionCatalog?> GetCrossDatabaseCatalogAsync(string profileId, string database)
+    {
+        var key = CatalogKey(profileId, database);
+        if (_crossCatalogs.TryGetValue(key, out var task) && !task.IsFaulted && !task.IsCanceled) return task;
+        task = Task.Run(async () =>
+        {
+            await using var conn = await _connections.CreateOpenConnectionAsync(profileId).ConfigureAwait(false);
+            var catalog = await CompletionCatalogLoader.LoadOtherDatabaseAsync(conn, database).ConfigureAwait(false);
+            // Not readable now (offline, permission): do not keep the failure cached, so the next Ctrl+Space tries again.
+            if (catalog is null) _crossCatalogs.Remove(key);
+            return catalog;
+        });
+        _crossCatalogs[key] = task;
+        return task;
+    }
+
+    private readonly Dictionary<(string Profile, string Database), Task<CompletionCatalog?>> _crossCatalogs = new();
+
     /// <summary>Drops cached catalogs of <paramref name="profileId"/> (one database, or all when null); editors reload them.</summary>
     public void InvalidateCompletionCatalogs(string? profileId, string? database = null)
     {
@@ -37,6 +74,10 @@ public sealed partial class MainViewModel
         foreach (var key in _catalogs.Keys.Where(k => k.Profile == profileId
                                                      && (database is null || k.Database == database.ToUpperInvariant())).ToList())
             _catalogs.Remove(key);
+        foreach (var key in _crossCatalogs.Keys.Where(k => k.Profile == profileId
+                                                          && (database is null || k.Database == database.ToUpperInvariant())).ToList())
+            _crossCatalogs.Remove(key);
+        if (database is null) _serverDatabases.Remove(profileId);
         CompletionCatalogInvalidated?.Invoke(profileId, database);
     }
 

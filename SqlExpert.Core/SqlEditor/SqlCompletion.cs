@@ -105,17 +105,50 @@ public static class SqlCompletion
                 qualifier.Insert(0, text[(openAt + 1)..(endPart - 1)].Replace("]]", "]"));
                 p = openAt;
             }
+            else if (endPart > 0 && text[endPart - 1] == '"')
+            {
+                var openAt = OpeningDoubleQuote(text, endPart - 1);
+                if (openAt < 0) break;
+                qualifier.Insert(0, text[(openAt + 1)..(endPart - 1)].Replace("\"\"", "\""));
+                p = openAt;
+            }
             else
             {
                 var s = endPart;
                 while (s > 0 && SqlNameScanner.IsIdentPart(text[s - 1])) s--;
-                if (s == endPart) break;
+                if (s == endPart)
+                {
+                    // db..object: the schema part is empty (default schema).
+                    if (endPart > 0 && text[endPart - 1] == '.' && qualifier.Count == 0)
+                    {
+                        qualifier.Insert(0, "");
+                        p = endPart;
+                        continue;
+                    }
+                    break;
+                }
                 if (text[s] == '@') return null; // @table.column
                 qualifier.Insert(0, text[s..endPart]);
                 p = s;
             }
         }
         return new SqlCompletionContext(wordStart, caret, prefix, qualifier, bracketed);
+    }
+
+    /// <summary>Index of the opening quote of a "quoted identifier" whose closing quote is at <paramref name="close"/>.</summary>
+    private static int OpeningDoubleQuote(string text, int close)
+    {
+        var i = close - 1;
+        while (i >= 0)
+        {
+            if (text[i] == '"')
+            {
+                if (i > 0 && text[i - 1] == '"') { i -= 2; continue; } // escaped quote inside the name
+                return i;
+            }
+            i--;
+        }
+        return -1;
     }
 
     /// <summary>Bounds of the statement around <paramref name="offset"/>: between ';' / GO lines (approximate).</summary>
@@ -224,7 +257,7 @@ public static class SqlCompletion
     /// the table behind an alias / table name before the dot, objects of a schema after "schema.", then keywords.
     /// </summary>
     public static List<SqlCompletionItem> GetItems(SqlCompletionContext ctx, CompletionCatalog catalog, IReadOnlyList<SqlTableRef> refs,
-        string defaultSchema = "dbo", int maxItems = 5000)
+        string defaultSchema = "dbo", int maxItems = 5000, CrossDatabaseScope? crossDatabase = null)
     {
         var items = new List<SqlCompletionItem>();
         var prefix = ctx.Prefix;
@@ -232,6 +265,12 @@ public static class SqlCompletion
         string Insert(string name) => ctx.Bracketed ? "[" + name.Replace("]", "]]") + "]" : Quote(name);
 
         var q = ctx.Qualifier;
+        if (crossDatabase is not null && (crossDatabase.QualifierDatabase(q) ?? crossDatabase.AliasDatabase(ctx, refs)) is { } qualifierDb)
+        {
+            AddDatabaseQualifiedItems(items, ctx, qualifierDb, crossDatabase, defaultSchema, Match, Insert, refs);
+            if (items.Count > maxItems) items.RemoveRange(maxItems, items.Count - maxItems);
+            return items;
+        }
         if (q.Count == 0)
         {
             foreach (var o in catalog.Objects)
@@ -276,6 +315,54 @@ public static class SqlCompletion
         return items;
     }
 
+    /// <summary>
+    /// "db." -> schemas of db; "db.schema." / "db.." -> objects of that schema; "db.schema.table." -> its columns.
+    /// Uses the catalog of db loaded by the caller; nothing when it could not be loaded.
+    /// </summary>
+    private static void AddDatabaseQualifiedItems(List<SqlCompletionItem> items, SqlCompletionContext ctx, string database, CrossDatabaseScope scope,
+        string defaultSchema, Func<string, bool> Match, Func<string, string> Insert, IReadOnlyList<SqlTableRef> refs)
+    {
+        var catalog = scope.CatalogOf(database);
+        if (catalog is null) return;
+        var q = ctx.Qualifier;
+        if (q.Count == 1 && scope.QualifierDatabase(q) is null)
+        {
+            // "alias." of a table in another database: its columns.
+            var owner = ResolveColumnsOwner(ctx, catalog, refs, defaultSchema);
+            if (owner is not null)
+                foreach (var c in catalog.ColumnsOf(owner.Schema, owner.Name))
+                    if (Match(c.Name))
+                        items.Add(new SqlCompletionItem(CompletionKind.Field, c.Name, Insert(c.Name), owner, c.TypeText));
+            return;
+        }
+        if (q.Count == 1)
+        {
+            foreach (var s in catalog.Schemas.Where(Match).OrderBy(s => s, Ci))
+                items.Add(new SqlCompletionItem(CompletionKind.Schema, s, Insert(s)));
+            return;
+        }
+        if (q.Count == 2)
+        {
+            var schema = q[1].Length == 0 ? defaultSchema : q[1];
+            var objs = new List<SqlCompletionItem>();
+            foreach (var o in catalog.Objects)
+                if (Ci.Equals(o.Schema, schema) && Match(o.Name))
+                    objs.Add(new SqlCompletionItem(o.Kind, o.Name, Insert(o.Name), o));
+            Sort(objs);
+            items.AddRange(objs);
+            return;
+        }
+        if (q.Count == 3)
+        {
+            var schema = q[1].Length == 0 ? defaultSchema : q[1];
+            var owner = catalog.Resolve(q[2], schema, defaultSchema);
+            if (owner is null) return;
+            foreach (var c in catalog.ColumnsOf(owner.Schema, owner.Name))
+                if (Match(c.Name))
+                    items.Add(new SqlCompletionItem(CompletionKind.Field, c.Name, Insert(c.Name), owner, c.TypeText));
+        }
+    }
+
     private static void Sort(List<SqlCompletionItem> items) =>
         items.Sort((a, b) =>
         {
@@ -288,6 +375,7 @@ public static class SqlCompletion
     {
         var q = ctx.Qualifier;
         if (q.Count == 0) return null;
+
         bool HasColumns(CatalogObject o) => catalog.ColumnsOf(o.Schema, o.Name).Count > 0;
         if (q.Count == 1)
         {
@@ -311,14 +399,20 @@ public static class SqlCompletion
     }
 
     /// <summary>Convenience: context + table references of the statement + items, in one call.</summary>
-    public static (SqlCompletionContext? Context, List<SqlCompletionItem> Items) Complete(string text, int caret, CompletionCatalog catalog, string defaultSchema = "dbo")
+    public static (SqlCompletionContext? Context, List<SqlCompletionItem> Items) Complete(string text, int caret, CompletionCatalog catalog, string defaultSchema = "dbo",
+        CrossDatabaseScope? crossDatabase = null)
     {
         var ctx = Analyze(text, caret);
         if (ctx is null) return (null, new List<SqlCompletionItem>());
+        var refs = StatementTableReferences(text, ctx.WordStart);
+        return (ctx, GetItems(ctx, catalog, refs, defaultSchema, crossDatabase: crossDatabase));
+    }
+
+    /// <summary>Table references (with aliases) of the statement around <paramref name="offset"/>.</summary>
+    public static List<SqlTableRef> StatementTableReferences(string text, int offset)
+    {
         var tokens = SqlNameScanner.Tokenize(text);
-        var (s, e) = StatementBounds(text, tokens, ctx.WordStart);
-        var stmtTokens = tokens.Where(t => t.Start >= s && t.End <= e).ToList();
-        var refs = TableReferences(stmtTokens);
-        return (ctx, GetItems(ctx, catalog, refs, defaultSchema));
+        var (s, e) = StatementBounds(text, tokens, offset);
+        return TableReferences(tokens.Where(t => t.Start >= s && t.End <= e).ToList());
     }
 }

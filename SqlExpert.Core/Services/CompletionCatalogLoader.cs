@@ -31,6 +31,75 @@ public static class CompletionCatalogLoader
 
     public const string SchemasSql = "SELECT name FROM sys.schemas WHERE schema_id < 16384 AND name NOT IN ('sys','INFORMATION_SCHEMA','guest');";
 
+    /// <summary>Databases of the server that are online and accessible to this login.</summary>
+    public const string DatabasesSql = "SELECT name FROM sys.databases WHERE state = 0 AND HAS_DBACCESS(name) = 1 ORDER BY name;";
+
+    /// <summary>"[name]" with "]" doubled.</summary>
+    public static string BracketName(string name) => "[" + name.Replace("]", "]]") + "]";
+
+    /// <summary>Accessible databases of the server (empty on error).</summary>
+    public static async Task<IReadOnlyList<string>> LoadDatabasesAsync(SqlConnection conn, CancellationToken ct = default)
+    {
+        var list = new List<string>();
+        await using var cmd = new SqlCommand(DatabasesSql, conn) { CommandTimeout = 15 };
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await r.ReadAsync(ct).ConfigureAwait(false)) list.Add(r.GetString(0));
+        return list;
+    }
+
+    /// <summary>
+    /// Catalog of another database of the same server, read with three-part names on <paramref name="conn"/> (the
+    /// connection's database is not changed). Null when the database cannot be read (offline, no permission, timeout).
+    /// </summary>
+    public static async Task<CompletionCatalog?> LoadOtherDatabaseAsync(SqlConnection conn, string database, CancellationToken ct = default)
+    {
+        var db = BracketName(database);
+        try
+        {
+            var objects = new List<CatalogObject>();
+            await using (var cmd = new SqlCommand(QualifyCatalogViews(ObjectsSql, db), conn) { CommandTimeout = 20 })
+            await using (var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false))
+            {
+                while (await r.ReadAsync(ct).ConfigureAwait(false))
+                {
+                    var kind = KindOf(r.GetString(2));
+                    if (kind is null) continue;
+                    objects.Add(new CatalogObject(r.GetString(0), r.GetString(1), kind.Value));
+                }
+            }
+
+            var schemas = new List<string>();
+            await using (var cmd = new SqlCommand(QualifyCatalogViews(SchemasSql, db), conn) { CommandTimeout = 15 })
+            await using (var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false))
+            {
+                while (await r.ReadAsync(ct).ConfigureAwait(false)) schemas.Add(r.GetString(0));
+            }
+
+            var columns = new List<CatalogColumn>();
+            try
+            {
+                await using var cmd = new SqlCommand(QualifyCatalogViews(ColumnsSql, db), conn) { CommandTimeout = 30 };
+                await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+                while (await r.ReadAsync(ct).ConfigureAwait(false))
+                {
+                    var type = FormatType(r.IsDBNull(3) ? null : r.GetString(3), r.GetInt16(4), r.GetByte(5), r.GetByte(6));
+                    columns.Add(new CatalogColumn(r.GetString(0), r.GetString(1), r.GetString(2), type, r.GetInt32(8), r.GetBoolean(7)));
+                }
+            }
+            catch (SqlException) { /* objects only */ }
+
+            return new CompletionCatalog(database, objects, columns, schemas);
+        }
+        catch (SqlException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Prefixes the catalog views of a query (sys.objects / sys.schemas / sys.types / sys.columns) with "[db].".</summary>
+    public static string QualifyCatalogViews(string sql, string bracketedDatabase) =>
+        System.Text.RegularExpressions.Regex.Replace(sql, @"(?<![\w.\]])sys\.(objects|schemas|types|columns)\b", bracketedDatabase + ".sys.$1");
+
     public static CompletionKind? KindOf(string type) => type.Trim().ToUpperInvariant() switch
     {
         "U" => CompletionKind.Table,
