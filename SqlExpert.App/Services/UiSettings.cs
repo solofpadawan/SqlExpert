@@ -24,6 +24,10 @@ public sealed class UiSettings : INotifyPropertyChanged
     private bool _restoreOpenTabs = true;
     private bool? _includePreReleases;
     private string? _skippedUpdateVersion;
+    private string? _exportDataFormat;
+    private string? _exportDataFolder;
+    private bool _exportDataOpenAfter;
+    private bool _exportDataOmitCaptions;
 
     public static UiSettings Instance { get; } = new();
 
@@ -48,6 +52,10 @@ public sealed class UiSettings : INotifyPropertyChanged
         _restoreOpenTabs = loaded.RestoreOpenTabs;
         _includePreReleases = loaded.IncludePreReleases;
         _skippedUpdateVersion = loaded.SkippedUpdateVersion;
+        _exportDataFormat = loaded.ExportDataFormat;
+        _exportDataFolder = loaded.ExportDataFolder;
+        _exportDataOpenAfter = loaded.ExportDataOpenAfter;
+        _exportDataOmitCaptions = loaded.ExportDataOmitCaptions;
         OnPropertyChanged(nameof(DataGridFontSize));
         OnPropertyChanged(nameof(DataGridFontSizePx));
         OnPropertyChanged(nameof(SqlEditorFontSize));
@@ -179,6 +187,25 @@ public sealed class UiSettings : INotifyPropertyChanged
         }
     }
 
+    /// <summary>Export Data: last format key ("csv", "json", "xlsx"; null = never exported).</summary>
+    public string? ExportDataFormat => _exportDataFormat;
+    /// <summary>Export Data: last destination folder.</summary>
+    public string? ExportDataFolder => _exportDataFolder;
+    /// <summary>Export Data: last "Open file after export".</summary>
+    public bool ExportDataOpenAfter => _exportDataOpenAfter;
+    /// <summary>Export Data: last "Omit column captions".</summary>
+    public bool ExportDataOmitCaptions => _exportDataOmitCaptions;
+
+    /// <summary>Remembers the Export Data choices.</summary>
+    public void SaveExportDataOptions(string format, string? folder, bool openAfter, bool omitCaptions)
+    {
+        _exportDataFormat = format;
+        if (!string.IsNullOrWhiteSpace(folder)) _exportDataFolder = folder;
+        _exportDataOpenAfter = openAfter;
+        _exportDataOmitCaptions = omitCaptions;
+        Persist(_mainWindow);
+    }
+
     private void Persist(WindowPlacement? placement = null)
     {
         try
@@ -196,6 +223,10 @@ public sealed class UiSettings : INotifyPropertyChanged
                 RestoreOpenTabs = _restoreOpenTabs,
                 IncludePreReleases = _includePreReleases,
                 SkippedUpdateVersion = _skippedUpdateVersion,
+                ExportDataFormat = _exportDataFormat,
+                ExportDataFolder = _exportDataFolder,
+                ExportDataOpenAfter = _exportDataOpenAfter,
+                ExportDataOmitCaptions = _exportDataOmitCaptions,
                 MainWindow = placement
             });
         }

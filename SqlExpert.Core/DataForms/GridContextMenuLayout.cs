@@ -29,6 +29,7 @@ public static class GridContextMenuLayout
     public const string CopySelected = "CopySelected";
     public const string CopyInsert = "CopyInsert";
     public const string CopyUpdate = "CopyUpdate";
+    public const string ExportData = "ExportData";
     public const string Duplicate = "Duplicate";
     public const string ResetOrder = "ResetOrder";
     public const string ReorderColumns = "ReorderColumns";
@@ -57,6 +58,7 @@ public static class GridContextMenuLayout
         new GridMenuEntry(CopySelected, "Copy selected record(s) to clipboard", "", "Copy", true),
         new GridMenuEntry(CopyInsert, "Copy selected record(s) as INSERT", "", "CopyAsInsert", true),
         new GridMenuEntry(CopyUpdate, "Copy selected record(s) as UPDATE", "", "CopyAsUpdate", true),
+        new GridMenuEntry(ExportData, "Export Data...", "Ctrl+E", "ExportData", true),
         Sep(5),
         new GridMenuEntry(Duplicate, "Duplicate record", "", "DuplicateRecord"),
         Sep(6),

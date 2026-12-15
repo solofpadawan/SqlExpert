@@ -615,6 +615,15 @@ def duplicate_record():
     ] + badge_plus()
 
 
+def export_data():
+    """Grid with an arrow leaving it to the right: Export Data."""
+    return [
+        shape(rect(0.5, 2.5, 10.5, 13.5), fill=WHITE, stroke=BLUE["dark"]),
+        shape(rect(1, 3, 10, 6), fill=BLUE["mid"]),
+        shape("M1,9 H10 M1,11.5 H10 M4.5,6.5 V13", stroke=BLUE["mid"]),
+        shape("M8.5,8 H13 M11.5,6 L13.8,8 L11.5,10", stroke=AMBER["dark"], w=1.4),
+    ]
+
 # ---------------------------------------------------------------- the set
 # Keys must match SqlExpert.Core/Explorer/ObjectIcons.cs (audited by IconResourceAuditTests).
 OBJECTS = {
@@ -666,6 +675,7 @@ ICONS.update({
     "LoadFromFile": folder_open(),
     "SaveToFile": floppy(),
     "SaveAs": save_as(),
+    "ExportData": export_data(),
     "Cut": scissors(),
     "Copy": copy_pages(),
     "Paste": clipboard(),

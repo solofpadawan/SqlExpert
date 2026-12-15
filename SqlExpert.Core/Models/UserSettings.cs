@@ -47,6 +47,18 @@ public sealed class UserSettings
     /// <summary>Version the user chose to skip ("Pular esta versão"), e.g. "1.0.2"; null = none.</summary>
     public string? SkippedUpdateVersion { get; set; }
 
+    /// <summary>Export Data: last format ("csv", "json", "xlsx").</summary>
+    public string? ExportDataFormat { get; set; }
+
+    /// <summary>Export Data: last destination folder.</summary>
+    public string? ExportDataFolder { get; set; }
+
+    /// <summary>Export Data: "Open file after export".</summary>
+    public bool ExportDataOpenAfter { get; set; }
+
+    /// <summary>Export Data: "Omit column captions".</summary>
+    public bool ExportDataOmitCaptions { get; set; }
+
     public static int ClampFetchRows(int value) => Math.Clamp(value, 1, MaxSqlFetchRows);
 
     public static int ClampFontSize(int value) => Math.Clamp(value, MinDataGridFontSize, MaxDataGridFontSize);

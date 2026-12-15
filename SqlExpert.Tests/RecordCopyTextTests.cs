@@ -453,7 +453,7 @@ public class GridContextMenuLayoutTests
             "Incremental Search", "-",
             "Adjust column widths", "-",
             "Set NULL", "Set empty string", "Set as NOW", "-",
-            "Copy records to clipboard", "Copy selected record(s) to clipboard", "Copy selected record(s) as INSERT", "Copy selected record(s) as UPDATE", "-",
+            "Copy records to clipboard", "Copy selected record(s) to clipboard", "Copy selected record(s) as INSERT", "Copy selected record(s) as UPDATE", "Export Data...", "-",
             "Duplicate record", "-",
             "Reset fields order", "Reorder grid columns", "-",
             "Group fields", "-",

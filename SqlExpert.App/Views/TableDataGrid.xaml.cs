@@ -23,6 +23,7 @@ public partial class TableDataGrid : UserControl
     {
         InitializeComponent();
         DataContextChanged += OnDataContextChanged;
+        RegisterLiveGrid();
         Grid.LoadingRow += Grid_OnLoadingRow;
         Grid.CellEditEnding += Grid_OnCellEditEnding;
         InitGridContextMenu();

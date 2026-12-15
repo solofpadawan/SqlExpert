@@ -102,6 +102,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             p => p is SqlEditorDocumentViewModel);
         NextDocumentCommand = new RelayCommand(_ => _docs.Cycle(1), _ => _docs.Count > 1);
         ExportTabsCommand = new RelayCommand(_ => ExportTabs(), _ => HasDocuments);
+        ExportDataCommand = new RelayCommand(_ => ExportData(), _ => CanExportData);
         ImportTabsCommand = new RelayCommand(_ => ImportTabs(), _ => IsConnected);
         PreviousDocumentCommand = new RelayCommand(_ => _docs.Cycle(-1), _ => _docs.Count > 1);
         ClearFilterCommand = new RelayCommand(_ => FilterText = "");
@@ -344,6 +345,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public ICommand CloseOtherDocumentsCommand { get; }
     public ICommand RenameDocumentCommand { get; }
     public ICommand ExportTabsCommand { get; }
+    public ICommand ExportDataCommand { get; }
     public ICommand ImportTabsCommand { get; }
     public ICommand NextDocumentCommand { get; }
     public ICommand PreviousDocumentCommand { get; }

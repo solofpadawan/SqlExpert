@@ -23,6 +23,10 @@ public sealed class UserSettingsStore
     private const string SkippedVersionKey = "skippedUpdateVersion";
     private const string ConfirmOnExitKey = "confirmOnExit";
     private const string RestoreOpenTabsKey = "restoreOpenTabs";
+    private const string ExportFormatKey = "exportDataFormat";
+    private const string ExportFolderKey = "exportDataFolder";
+    private const string ExportOpenAfterKey = "exportDataOpenAfter";
+    private const string ExportOmitCaptionsKey = "exportDataOmitCaptions";
     private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
 
     public UserSettingsStore(string? path = null)
@@ -67,6 +71,12 @@ public sealed class UserSettingsStore
                 settings.IncludePreReleases = prb;
             if (node?[SkippedVersionKey] is JsonValue sk && sk.TryGetValue<string>(out var sks) && !string.IsNullOrWhiteSpace(sks))
                 settings.SkippedUpdateVersion = sks;
+            if (node?[ExportFormatKey] is JsonValue xf && xf.TryGetValue<string>(out var xfs))
+                settings.ExportDataFormat = xfs;
+            if (node?[ExportFolderKey] is JsonValue xd && xd.TryGetValue<string>(out var xds) && !string.IsNullOrWhiteSpace(xds))
+                settings.ExportDataFolder = xds;
+            settings.ExportDataOpenAfter = ReadBool(node?[ExportOpenAfterKey]);
+            settings.ExportDataOmitCaptions = ReadBool(node?[ExportOmitCaptionsKey]);
             if (node?[WindowKey] is JsonObject w)
                 settings.MainWindow = ReadPlacement(w);
         }
@@ -117,6 +127,10 @@ public sealed class UserSettingsStore
         if (settings.IncludePreReleases is bool pre) root[PreReleasesKey] = pre; else root.Remove(PreReleasesKey);
         if (string.IsNullOrWhiteSpace(settings.SkippedUpdateVersion)) root.Remove(SkippedVersionKey);
         else root[SkippedVersionKey] = settings.SkippedUpdateVersion;
+        if (string.IsNullOrWhiteSpace(settings.ExportDataFormat)) root.Remove(ExportFormatKey); else root[ExportFormatKey] = settings.ExportDataFormat;
+        if (string.IsNullOrWhiteSpace(settings.ExportDataFolder)) root.Remove(ExportFolderKey); else root[ExportFolderKey] = settings.ExportDataFolder;
+        root[ExportOpenAfterKey] = settings.ExportDataOpenAfter;
+        root[ExportOmitCaptionsKey] = settings.ExportDataOmitCaptions;
         // Null placement = "not changed": keep whatever is already saved.
         if (settings.MainWindow is { } p && p.IsValid)
         {

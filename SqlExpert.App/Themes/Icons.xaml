@@ -671,6 +671,23 @@
       </DrawingGroup>
     </DrawingImage.Drawing>
   </DrawingImage>
+  <DrawingImage x:Key="Icon.ExportData" po:Freeze="True">
+    <DrawingImage.Drawing>
+      <DrawingGroup ClipGeometry="M0,0 H16 V16 H0 Z">
+        <GeometryDrawing Brush="Transparent" Geometry="M0,0 H16 V16 H0 Z"/>
+        <GeometryDrawing Brush="#FFFFFF" Geometry="F1 M0.5,2.5 H10.5 V13.5 H0.5 Z">
+          <GeometryDrawing.Pen><Pen Brush="#3B6AA8" Thickness="1" StartLineCap="Round" EndLineCap="Round" LineJoin="Round"/></GeometryDrawing.Pen>
+        </GeometryDrawing>
+        <GeometryDrawing Brush="#8FB3E0" Geometry="F1 M1,3 H10 V6 H1 Z"/>
+        <GeometryDrawing Geometry="F1 M1,9 H10 M1,11.5 H10 M4.5,6.5 V13">
+          <GeometryDrawing.Pen><Pen Brush="#8FB3E0" Thickness="1" StartLineCap="Round" EndLineCap="Round" LineJoin="Round"/></GeometryDrawing.Pen>
+        </GeometryDrawing>
+        <GeometryDrawing Geometry="F1 M8.5,8 H13 M11.5,6 L13.8,8 L11.5,10">
+          <GeometryDrawing.Pen><Pen Brush="#9C6416" Thickness="1.4" StartLineCap="Round" EndLineCap="Round" LineJoin="Round"/></GeometryDrawing.Pen>
+        </GeometryDrawing>
+      </DrawingGroup>
+    </DrawingImage.Drawing>
+  </DrawingImage>
   <DrawingImage x:Key="Icon.Cut" po:Freeze="True">
     <DrawingImage.Drawing>
       <DrawingGroup ClipGeometry="M0,0 H16 V16 H0 Z">

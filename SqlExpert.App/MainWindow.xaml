@@ -246,6 +246,7 @@
     <KeyBinding Key="F12" Modifiers="Shift" Command="{Binding Stub}" CommandParameter="New SQL Editor"/>
     <KeyBinding Key="F12" Modifiers="Control" Command="{Binding StubRequiresConnection}" CommandParameter="Script Executive"/>
     <KeyBinding Key="F11" Command="{Binding ToggleExplorerCommand}"/>
+    <KeyBinding Key="E" Modifiers="Control" Command="{Binding ExportDataCommand}"/>
     <KeyBinding Key="M" Modifiers="Control" Command="{Binding StubRequiresConnection}" CommandParameter="SQL Monitor"/>
     <KeyBinding Key="F4" Modifiers="Alt" Command="{Binding ExitCommand}"/>
   </Window.InputBindings>
@@ -390,6 +391,7 @@
         <Separator/>
         <MenuItem Header="Log Manager" Command="{Binding Stub}" CommandParameter="Log Manager"/>
         <MenuItem Header="Import data" Command="{Binding StubRequiresConnection}" CommandParameter="Import data"/>
+        <MenuItem Header="Export Data..." InputGestureText="Ctrl+E" Command="{Binding ExportDataCommand}" ToolTip="Exporta os dados da grade ativa (resultado do SQL Editor ou aba Data) para CSV, JSON ou Excel"><MenuItem.Icon><views:IconImage Icon="{StaticResource Icon.ExportData}"/></MenuItem.Icon></MenuItem>
         <Separator/>
         <MenuItem Header="Search in Metadata" InputGestureText="Shift+Alt+F" Command="{Binding StubRequiresConnection}" CommandParameter="Search in Metadata"/>
         <MenuItem Header="Extract Metadata" Command="{Binding StubRequiresConnection}" CommandParameter="Extract Metadata"><MenuItem.Icon><views:IconImage Icon="{StaticResource Icon.ExtractMetadata}"/></MenuItem.Icon></MenuItem>

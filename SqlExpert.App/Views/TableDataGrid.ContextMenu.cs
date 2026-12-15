@@ -157,6 +157,8 @@ public partial class TableDataGrid
                 return (true, id == GridContextMenuLayout.CopyInsert
                     ? "Um INSERT por registro (colunas identity incluídas com SET IDENTITY_INSERT; computed/rowversion omitidas)"
                     : "Um UPDATE por registro (WHERE pela chave primária)");
+            case GridContextMenuLayout.ExportData:
+                return (Grid.Columns.Count > 0, "Exporta os registros da grade para CSV, JSON ou Excel (Ctrl+E)");
             case GridContextMenuLayout.ResetOrder:
                 return (Grid.Columns.Select((col, i) => col.DisplayIndex != i).Any(x => x), "Volta as colunas à ordem original");
             default:
@@ -214,6 +216,7 @@ public partial class TableDataGrid
                 case GridContextMenuLayout.CopySelected: CopyRecordsAsText(SelectedRecords(), "registro(s) selecionado(s)"); break;
                 case GridContextMenuLayout.CopyInsert: CopyRecordsAsSql(insert: true); break;
                 case GridContextMenuLayout.CopyUpdate: CopyRecordsAsSql(insert: false); break;
+                case GridContextMenuLayout.ExportData: ExportThisGrid(); break;
                 case GridContextMenuLayout.ResetOrder: ResetColumnOrder(); break;
             }
         }
